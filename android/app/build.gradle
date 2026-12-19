@@ -34,8 +34,8 @@ android {
         applicationId 'com.mbm.roadcam'
         minSdk 26
         targetSdk 34
-        versionCode (project.findProperty('appVersionCode') ?: '1').toInteger()
-        versionName (project.findProperty('appVersionName') ?: '1.0.0')
+        versionCode = Integer.parseInt((project.findProperty('appVersionCode') ?: '1').toString())
+        versionName = (project.findProperty('appVersionName') ?: '1.0.0').toString()
 
         // owner/repo – filled in by the GitHub workflow, used for in-app update / re-install
         buildConfigField 'String', 'GITHUB_REPO', "\"${project.findProperty('githubRepo') ?: ''}\""
