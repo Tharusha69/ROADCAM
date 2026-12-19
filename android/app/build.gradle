@@ -2,6 +2,20 @@ plugins {
     id 'com.android.application'
 }
 
+// ---------------------------------------------------------------------------
+// Resource folder cleanup: copies ONLY the *.xml resources into a clean folder
+// (works whether the res folder is src/res or src/main/res, and ignores stray
+// files such as "c" / "x" that were created while uploading from the phone).
+// ---------------------------------------------------------------------------
+def cleanRes = new File(layout.buildDirectory.get().asFile, 'cleanres')
+delete(cleanRes)
+copy {
+    from('src/res') { include '**/*.xml' }
+    from('src/main/res') { include '**/*.xml' }
+    into cleanRes
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+}
+
 android {
     namespace 'com.mbm.roadcam'
     compileSdk 34
@@ -17,10 +31,13 @@ android {
         buildConfigField 'String', 'GITHUB_REPO', "\"${project.findProperty('githubRepo') ?: ''}\""
     }
 
-    // The web app (/public in the repo) is packed INTO the APK -> works with no server at all
     sourceSets {
         main {
-            assets.srcDirs = ['src/main/assets', '../../public']
+            // AndroidManifest.xml sits next to this file (android/app/AndroidManifest.xml)
+            manifest.srcFile 'AndroidManifest.xml'
+            res.srcDirs = [cleanRes]
+            // The web app (/public in the repo) is packed INTO the APK -> works with no server at all
+            assets.srcDirs = ['../../public']
         }
     }
 
