@@ -8,14 +8,31 @@ const cors = require('cors');
 const app = express();
 const PORT = process.env.PORT || 8080;
 
-// /data folder එකට point කරන්න
-const uploadsDir = path.join('/data', 'uploads');
-
-// Create uploads directory if it doesn't exist
-if (!fs.existsSync('/data')) fs.mkdirSync('/data', { recursive: true });
+// Data folder: /data on Fly.io (mounted volume). Falls back to ./data when running locally.
+function pickDataDir() {
+  const want = process.env.DATA_DIR || '/data';
+  try { fs.mkdirSync(want, { recursive: true }); fs.accessSync(want, fs.constants.W_OK); return want; }
+  catch (e) {
+    const local = path.join(__dirname, 'data');
+    fs.mkdirSync(local, { recursive: true });
+    console.warn('⚠️  ' + want + ' not writable, using ' + local);
+    return local;
+  }
+}
+const DATA_DIR = pickDataDir();
+const uploadsDir = path.join(DATA_DIR, 'uploads');
 if (!fs.existsSync(uploadsDir)) fs.mkdirSync(uploadsDir, { recursive: true });
 
-const db = new sqlite3.Database('/data/roadcam.db');
+const db = new sqlite3.Database(path.join(DATA_DIR, 'roadcam.db'));
+
+// safe unlink helper (never throws)
+function rmFile(rel) {
+  try {
+    if (!rel) return;
+    const p = path.join(DATA_DIR, rel);
+    if (p.startsWith(uploadsDir) && fs.existsSync(p)) fs.unlinkSync(p);
+  } catch (e) { console.warn('unlink failed:', e.message); }
+}
 
 // Create tables safely
 db.serialize(() => {
@@ -27,7 +44,7 @@ db.serialize(() => {
       date TEXT NOT NULL,
       time TEXT NOT NULL,
       timestamp TEXT NOT NULL,
-      location TEXT NOT NULL,
+      location TEXT NOT NULL DEFAULT '',
       route TEXT DEFAULT '',
       device TEXT NOT NULL,
       filepath TEXT NOT NULL,
@@ -63,7 +80,12 @@ app.use("/uploads", (req, res, next) => {
   lastModified: true
 }));
 
-app.use(express.static(__dirname));
+// Only the /public folder is served (server.js, package.json, fly.toml are NOT exposed any more)
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders: (res, file) => {
+    if (/\.(html|js|css|webmanifest)$/i.test(file)) res.setHeader('Cache-Control', 'no-cache');
+  }
+}));
 
 // Multer configuration
 const storage = multer.diskStorage({
@@ -86,13 +108,17 @@ app.post('/api/upload', upload.single('photo'), (req, res) => {
   }
 
   const { type, date, time, timestamp, location, route, device } = req.body;
+  if (!type || !date || !time || !timestamp || !device) {
+    rmFile('/uploads/' + req.file.filename);
+    return res.status(400).json({ error: 'Missing fields (type, date, time, timestamp, device are required)' });
+  }
   const filename = req.file.filename;
   const filepath = `/uploads/${filename}`;
 
   const sql = `INSERT INTO photos (filename, type, date, time, timestamp, location, route, device, filepath, original_filepath) 
               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`;
 
-  db.run(sql, [filename, type, date, time, timestamp, location, route || '', device, filepath, filepath], function(err) {
+  db.run(sql, [filename, type, date, time, timestamp, location || '', route || '', device, filepath, filepath], function(err) {
     if (err) {
       if (fs.existsSync(req.file.path)) fs.unlinkSync(req.file.path);
       return res.status(500).json({ error: 'Database error: ' + err.message });
@@ -181,8 +207,7 @@ app.put("/api/restamp/:id", upload.single("photo"), (req, res) => {
     const route = req.body.route || '';
     if (req.file) {
       // Delete previous STAMPED file only (not original)
-      const oldPath = path.join("/data", photo.filepath);
-      if (fs.existsSync(oldPath) && photo.filepath !== photo.original_filepath) fs.unlinkSync(oldPath);
+      if (photo.filepath !== photo.original_filepath) rmFile(photo.filepath);
       const newFilepath = "/uploads/" + req.file.filename;
       const origPath = photo.original_filepath || photo.filepath;
       db.run("UPDATE photos SET type=?,date=?,time=?,timestamp=?,location=?,route=?,device=?,filename=?,filepath=?,original_filepath=? WHERE id=?",
@@ -200,16 +225,14 @@ app.put("/api/restamp/:id", upload.single("photo"), (req, res) => {
 app.delete('/api/photos/:id', (req, res) => {
   const { id } = req.params;
   
-  db.get('SELECT filepath FROM photos WHERE id = ?', [id], (err, photo) => {
+  db.get('SELECT filepath, original_filepath FROM photos WHERE id = ?', [id], (err, photo) => {
     if (err || !photo) {
       return res.status(404).json({ error: 'Photo not found' });
     }
-    
-    const filePath = path.join('/data', photo.filepath);
-    if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
-    }
-    
+
+    rmFile(photo.filepath);
+    if (photo.original_filepath && photo.original_filepath !== photo.filepath) rmFile(photo.original_filepath);
+
     db.run('DELETE FROM photos WHERE id = ?', [id], (err) => {
       if (err) return res.status(500).json({ error: err.message });
       res.json({ success: true, message: 'Photo deleted' });
@@ -221,18 +244,17 @@ app.delete('/api/photos/:id', (req, res) => {
 app.delete('/api/photos/delete/date/:date', (req, res) => {
   const { date } = req.params;
   
-  db.all('SELECT id, filepath FROM photos WHERE date = ?', [date], (err, photos) => {
+  db.all('SELECT id, filepath, original_filepath FROM photos WHERE date = ?', [date], (err, photos) => {
     if (err) return res.status(500).json({ error: err.message });
-    
+
     photos.forEach(photo => {
-      const filePath = path.join('/data', photo.filepath);
-      if (fs.existsSync(filePath)) {
-        fs.unlinkSync(filePath);
-      }
-      db.run('DELETE FROM photos WHERE id = ?', [photo.id]);
+      rmFile(photo.filepath);
+      if (photo.original_filepath && photo.original_filepath !== photo.filepath) rmFile(photo.original_filepath);
     });
-    
-    res.json({ success: true, deleted: photos.length });
+    db.run('DELETE FROM photos WHERE date = ?', [date], function (err2) {
+      if (err2) return res.status(500).json({ error: err2.message });
+      res.json({ success: true, deleted: photos.length });
+    });
   });
 });
 
@@ -277,6 +299,7 @@ app.delete('/api/routes/:id', (req, res) => {
 app.patch('/api/photos/bulk/route', (req, res) => {
   const { ids, route } = req.body;
   if (!ids || !ids.length) return res.status(400).json({ error: 'ids required' });
+  if (!Array.isArray(ids)) return res.status(400).json({ error: 'ids must be an array' });
   const placeholders = ids.map(() => '?').join(',');
   db.run(`UPDATE photos SET route = ? WHERE id IN (${placeholders})`, [route || '', ...ids], function(err) {
     if (err) return res.status(500).json({ error: err.message });
@@ -291,20 +314,25 @@ app.get('/api/health', (req, res) => {
 
 // HTML routes
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'pro_road_cam_server_upload.html'));
+  res.sendFile(path.join(__dirname, 'public', 'index.html'));
 });
 
-app.get('/dashboard', (req, res) => {
-  res.sendFile(path.join(__dirname, 'dashboard.html'));
+app.get(['/dashboard', '/dashboard.html'], (req, res) => res.redirect('/'));
+
+// JSON error handler (multer limits, bad JSON, ...)
+app.use((err, req, res, next) => {
+  console.error('Request error:', err.message);
+  res.status(err.status || 500).json({ error: err.message || 'Server error' });
 });
 
 app.listen(PORT, '0.0.0.0', () => {
   console.log(`🚀 Server running on http://localhost:${PORT}`);
-  console.log(`📊 Dashboard: http://localhost:${PORT}/dashboard.html`);
+  console.log(`📁 Data dir: ${DATA_DIR}`);
 });
 
-process.on('SIGINT', () => {
-  db.close();
-  console.log('Database connection closed');
-  process.exit(0);
-});
+function shutdown() {
+  db.close(() => { console.log('Database connection closed'); process.exit(0); });
+  setTimeout(() => process.exit(0), 3000).unref();
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

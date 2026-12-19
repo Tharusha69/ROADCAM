@@ -1,12 +1,17 @@
-# fly.toml app configuration file generated for mbm-roadcam on 2026-09-16T03:23:31Z
-#
-# See https://fly.io/docs/reference/configuration/ for information about how to use this file.
-#
-
+# fly.toml — Pro Road Cam
 app = 'mbm-roadcam'
 primary_region = 'ams'
 
 [build]
+
+# ⚠️ IMPORTANT: photos + database live in /data.
+# Without a volume they are LOST on every restart/deploy. Create it once:
+#     fly volumes create roadcam_data --region ams --size 3
+# then un-comment the block below and run `fly deploy`.
+#
+# [mounts]
+#   source = 'roadcam_data'
+#   destination = '/data'
 
 [http_service]
   internal_port = 8080
@@ -17,7 +22,6 @@ primary_region = 'ams'
   processes = ['app']
 
 [[vm]]
-  memory = '1gb'
+  memory = '512mb'
   cpu_kind = 'shared'
   cpus = 1
-  memory_mb = 256
