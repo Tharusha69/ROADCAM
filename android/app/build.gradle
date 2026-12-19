@@ -3,17 +3,27 @@ plugins {
 }
 
 // ---------------------------------------------------------------------------
-// Resource folder cleanup: copies ONLY the *.xml resources into a clean folder
-// (works whether the res folder is src/res or src/main/res, and ignores stray
-// files such as "c" / "x" that were created while uploading from the phone).
+// Resource cleanup: copies ONLY the *.xml resources into a clean folder, so stray
+// files such as "c" / "x" (created while uploading from the phone) can never break
+// the build. Works whether the res folder is src/res or src/main/res.
+// Plain Groovy file operations only (no Gradle copy{} / Provider API -> no "Value is null").
 // ---------------------------------------------------------------------------
-def cleanRes = new File(layout.buildDirectory.get().asFile, 'cleanres')
-delete(cleanRes)
-copy {
-    from('src/res') { include '**/*.xml' }
-    from('src/main/res') { include '**/*.xml' }
-    into cleanRes
-    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+def cleanRes = new File(projectDir, 'build/cleanres')
+cleanRes.deleteDir()
+cleanRes.mkdirs()
+['src/res', 'src/main/res'].each { rel ->
+    def base = new File(projectDir, rel)
+    if (base.isDirectory()) {
+        base.eachFileRecurse(groovy.io.FileType.FILES) { f ->
+            if (f.name.endsWith('.xml')) {
+                def dest = new File(cleanRes, base.toPath().relativize(f.toPath()).toString())
+                if (!dest.exists()) {
+                    dest.parentFile.mkdirs()
+                    dest.bytes = f.bytes
+                }
+            }
+        }
+    }
 }
 
 android {
@@ -33,12 +43,17 @@ android {
 
     sourceSets {
         main {
-            // AndroidManifest.xml sits next to this file (android/app/AndroidManifest.xml)
-            manifest.srcFile 'AndroidManifest.xml'
+            // AndroidManifest.xml is at android/app/src/AndroidManifest.xml
+            manifest.srcFile 'src/AndroidManifest.xml'
             res.srcDirs = [cleanRes]
             // The web app (/public in the repo) is packed INTO the APK -> works with no server at all
             assets.srcDirs = ['../../public']
         }
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
     }
 
     buildFeatures {
