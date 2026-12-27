@@ -1,0 +1,28 @@
+name: RoadCam
+options:
+  deploymentTarget: { iOS: "15.0" }
+targets:
+  RoadCam:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - Assets.xcassets
+      - path: ../public
+        type: folder
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.mbm.roadcam
+      TARGETED_DEVICE_FAMILY: "1,2"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      SWIFT_VERSION: "5.0"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Road Cam
+        UILaunchScreen: {}
+        NSCameraUsageDescription: Road Cam needs the camera to take photos.
+        NSLocationWhenInUseUsageDescription: Road Cam stamps your location on photos.
+        NSPhotoLibraryAddUsageDescription: Road Cam saves photos to your gallery.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]

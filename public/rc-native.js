@@ -26,7 +26,7 @@
     for (var i = 0; i < blob.size; i += CHUNK) {
       A.fileChunk(tok, await blobChunkToB64(blob.slice(i, i + CHUNK)));
     }
-    var res = String(A.fileEnd(tok, mode));
+    var res = String(await A.fileEnd(tok, mode));
     if (res.indexOf('ERR') === 0) throw new Error(res);
     return res;
   }
