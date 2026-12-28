@@ -61,7 +61,7 @@ let shim = """
   };
   document.addEventListener('DOMContentLoaded', function(){
     var s = document.createElement('style');
-    s.textContent = '#btnCheckUpd,#btnInstallUpd,[onclick="RCNative.install(true)"]{display:none!important}';
+    s.textContent = 'input[type=date],input[type=time]{-webkit-appearance:none!important;appearance:none!important;box-sizing:border-box!important;min-width:0!important;max-width:100%!important;min-height:44px}input[type=date]::-webkit-date-and-time-value{margin:0;min-height:1.4em}#btnCheckUpd,#btnInstallUpd,[onclick="RCNative.install(true)"]{display:none!important}';
     document.head.appendChild(s);
   });
 })();
@@ -71,6 +71,8 @@ class WebController: UIViewController, WKScriptMessageHandlerWithReply, WKUIDele
     var web: WKWebView!
     var incoming: [String: (name: String, mime: String, data: Data)] = [:]
     var queue: [URL] = []
+    var darkBars = true
+    override var preferredStatusBarStyle: UIStatusBarStyle { darkBars ? .lightContent : .darkContent }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -126,7 +128,9 @@ class WebController: UIViewController, WKScriptMessageHandlerWithReply, WKUIDele
                 present(s, animated: true)
             }
         case "theme":
-            view.window?.overrideUserInterfaceStyle = (m["mode"] as? String) == "dark" ? .dark : .light
+            darkBars = (m["mode"] as? String) == "dark"
+            view.backgroundColor = darkBars ? UIColor(white: 0.043, alpha: 1) : UIColor(white: 0.955, alpha: 1)
+            setNeedsStatusBarAppearanceUpdate()
         case "cache":
             WKWebsiteDataStore.default().removeData(ofTypes: [WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeDiskCache],
                                                     modifiedSince: .distantPast) {}
